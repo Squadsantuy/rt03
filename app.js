@@ -881,30 +881,40 @@
     if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(teks).then(jadi, cadangan); else cadangan();
     function cadangan() { var a = document.createElement('textarea'); a.value = teks; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); jadi(); } catch (x) { toast('Gagal menyalin', 'bahaya'); } a.remove(); }
   }
-  function bukaPin(tujuan) {
+    function bukaPin(tujuan) {
     var isian = '', sedangCek = false;
-    modal('<div style="text-align:center"><span class="avatar" style="margin:0 auto 12px;width:56px;height:56px">' + ik('kunci').replace('<svg', '<svg width="26" height="26" style="fill:none;stroke:currentColor;stroke-width:2"') + '</span><h2 id="modalJudul" style="font-size:20px">Masuk panel pengurus</h2><p style="color:var(--redup);margin:6px 0 0">Masukkan PIN pengurus (4–6 angka)</p>' +
-      '<div class="pin-titik" id="pinTitik" aria-hidden="true"><span></span><span></span><span></span><span></span></div><label class="sr" for="pinInput">PIN</label><input id="pinInput" class="sr" type="password" inputmode="numeric" autocomplete="off" maxlength="6">' +
-      '<div class="papan-pin">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, 'hapus', 0, 'tutup'].map(function (n) { return n === 'hapus' ? '<button class="btn btn-garis" data-hapus-pin aria-label="Hapus angka">⌫</button>' : n === 'tutup' ? '<button class="btn btn-garis" data-tutup aria-label="Batal">' + ik('tutup') + '</button>' : '<button class="btn btn-garis" data-angka="' + n + '">' + n + '</button>'; }).join('') + '</div></div>', function (m) {
-      var inp = $('#pinInput', m), titik = $('#pinTitik', m), panjang = 4;
-      titik.innerHTML = new Array(panjang + 1).join('<span></span>');
+    modal('<div style="text-align:center"><span class="avatar" style="margin:0 auto 12px;width:56px;height:56px">' + ik('kunci').replace('<svg', '<svg width="26" height="26" style="fill:none;stroke:currentColor;stroke-width:2"') + '</span><h2 id="modalJudul" style="font-size:20px">Masuk panel pengurus</h2><p id="pinPesan" style="color:var(--redup);margin:6px 0 0">Masukkan PIN pengurus (4–6 angka)</p>' +
+      '<div class="pin-titik" id="pinTitik" aria-hidden="true"></div><label class="sr" for="pinInput">PIN</label><input id="pinInput" class="sr" type="password" inputmode="numeric" autocomplete="off" maxlength="6">' +
+      '<div class="papan-pin">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, 'hapus', 0, 'tutup'].map(function (n) { return n === 'hapus' ? '<button type="button" class="btn btn-garis" data-hapus-pin aria-label="Hapus angka">⌫</button>' : n === 'tutup' ? '<button type="button" class="btn btn-garis" data-tutup aria-label="Batal">' + ik('tutup') + '</button>' : '<button type="button" class="btn btn-garis" data-angka="' + n + '">' + n + '</button>'; }).join('') + '</div>' +
+      '<div class="baris-aksi" style="justify-content:center;margin-top:12px"><button type="button" class="btn" id="btnMasukPin">Masuk</button></div></div>', function (m) {
+      var inp = $('#pinInput', m), titik = $('#pinTitik', m), pesanEl = $('#pinPesan', m), panjang = 6;
+      titik.innerHTML = new Array(panjang).join('<span></span>');
       function gambar() { $$('span', titik).forEach(function (s, i) { s.classList.toggle('isi', i < isian.length); }); }
+      function setPesan(teks, bahaya) {
+        if (!pesanEl) return;
+        pesanEl.textContent = teks;
+        pesanEl.style.color = bahaya ? 'var(--bahaya)' : 'var(--redup)';
+      }
       function gagal(pesan) {
         sedangCek = false;
         titik.classList.remove('salah'); void titik.offsetWidth; titik.classList.add('salah');
         isian = ''; inp.value = ''; setTimeout(gambar, 350);
+        setPesan(pesan || 'PIN salah', true);
         if (pesan) toast(pesan, 'bahaya');
         if (navigator.vibrate) navigator.vibrate(120);
       }
-      function cek() {
+      function cek(paksa) {
         gambar();
-        if (sedangCek || isian.length < panjang) return;
+        if (sedangCek) return;
+        if (!paksa && isian.length < panjang) return;
+        if (isian.length < 4) { setPesan('PIN minimal 4 angka', true); return; }
         if (DEMO) {
           if (isian === String(D.pengaturan.pin)) { terbuka = true; sessionStorage.setItem('website-rt-buka', '1'); tutupModal(function () { location.hash = '#/panel/' + (tujuan && tujuan !== 'publik' ? tujuan : 'ringkas'); toast('Selamat datang, pengurus'); }); }
           else gagal('PIN salah');
           return;
         }
         sedangCek = true;
+        setPesan('Memeriksa PIN...', false);
         panggilSync({ action: 'login', pin: isian }).then(function (r) {
           if (r && r.ok && r.token) {
             simpanToken(r.token);
@@ -926,12 +936,26 @@
           gagal('Gagal terhubung ke server PIN');
         });
       }
-      m.addEventListener('click', function (ev) { var a = ev.target.closest('[data-angka]'); if (a && !sedangCek) { isian += a.dataset.angka; cek(); } if (ev.target.closest('[data-hapus-pin]') && !sedangCek) { isian = isian.slice(0, -1); gambar(); } });
-      inp.addEventListener('input', function () { if (sedangCek) return; isian = inp.value.replace(/\D/g, '').slice(0, 6); inp.value = isian; cek(); });
+      m.addEventListener('click', function (ev) {
+        var a = ev.target.closest('[data-angka]');
+        if (a && !sedangCek && isian.length < panjang) { isian += a.dataset.angka; cek(false); }
+        if (ev.target.closest('[data-hapus-pin]') && !sedangCek) { isian = isian.slice(0, -1); gambar(); }
+        if (ev.target.closest('#btnMasukPin') && !sedangCek) { cek(true); }
+      });
+      inp.addEventListener('input', function () {
+        if (sedangCek) return;
+        isian = inp.value.replace(/\D/g, '').slice(0, panjang);
+        inp.value = isian;
+        cek(false);
+      });
       setTimeout(function () { inp.focus(); }, 30);
-      m.addEventListener('keydown', function (ev) { if (/^\d$/.test(ev.key) && document.activeElement !== inp && !sedangCek) { isian += ev.key; cek(); } });
+      m.addEventListener('keydown', function (ev) {
+        if (/^\d$/.test(ev.key) && document.activeElement !== inp && !sedangCek && isian.length < panjang) { isian += ev.key; cek(false); }
+        if (ev.key === 'Enter' && !sedangCek) { ev.preventDefault(); cek(true); }
+      });
     });
   }
+
 
   /* ========== 8. CSV & berkas ========== */
   function csvSel(v) { v = String(v == null ? '' : v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
