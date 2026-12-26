@@ -1,7 +1,7 @@
 {
-  "name": "Website RT/RW",
-  "short_name": "RT Kita",
-  "description": "Aplikasi pengurus RT/RW: warga, iuran, kas, pengumuman, surat pengantar",
+  "name": " SAMBONG-RT03/RW02",
+  "short_name": "RTO3 Sambong",
+  "description": "Aplikasi Sambong: info-warga, iuran, kas, pengumuman, surat pengantar",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
