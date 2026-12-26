@@ -1,6 +1,5 @@
-```js
 /* kredit-maliki: Template oleh Maliki Saputra (@malikisaputra) — https://malikisaputra.biz.id. Lisensi Nonkomersial Maliki Studio: wajib kredit, dilarang dijual (lihat LICENSE). */
-/* Website RT/RW — aplikasi statis (tanpa server). Data di localStorage perangkat ini.
+/* Website RT/RW — aplikasi statis dengan cache localStorage + sinkronisasi Supabase (rt_publik & Edge Function rt-sync).
    Susunan: 1) utilitas  2) data & simpan  3) tema  4) router & kerangka  5) halaman publik
             6) halaman pengurus (ringkas, warga, iuran, kas, info, surat, pengaturan)  7) modal/toast  8) CSV/JSON  9) mulai */
 (function () {
@@ -10,6 +9,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   var KUNCI = DEMO ? 'website-rt-demo' : 'website-rt-data';
   var KUNCI_TAMPILAN = 'website-rt-tampilan';
+  var TOKEN_KUNCI = 'website-rt-token';
   var VERSI = 1;
   var RM = matchMedia('(prefers-reduced-motion: reduce)');
   var BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -60,7 +60,73 @@
   };
   function ik(n) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + (IKON[n] || '') + '</svg>'; }
 
-  /* ========== 2. Data & penyimpanan ========== */
+  /* ========== 2. Data, Supabase & penyimpanan ========== */
+  var SB = {
+    url: 'https://onaphwazebbuetknyucl.supabase.co',
+    anonKey: 'sb_publishable_fW9aWBxdlheWXXOyc9LG9g_80w1-BXA',
+    syncUrl: 'https://onaphwazebbuetknyucl.supabase.co/functions/v1/rt-sync',
+    id: 'rt-03-rw-02'
+  };
+  var _syncTimer = null;
+  var _syncAktif = false;
+
+  function ambilToken() { try { return sessionStorage.getItem(TOKEN_KUNCI) || ''; } catch (x) { return ''; } }
+  function simpanToken(t) { try { if (t) sessionStorage.setItem(TOKEN_KUNCI, t); else sessionStorage.removeItem(TOKEN_KUNCI); } catch (x) {} }
+
+  async function panggilSync(payload) {
+    var res = await fetch(SB.syncUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: SB.anonKey,
+        Authorization: 'Bearer ' + SB.anonKey
+      },
+      body: JSON.stringify(Object.assign({ id: SB.id, token: ambilToken() }, payload))
+    });
+    return res.json();
+  }
+
+  async function tarikPublikSupabase() {
+    if (DEMO || !navigator.onLine) return null;
+    try {
+      var u = SB.url + '/rest/v1/rt_publik?id=eq.' + encodeURIComponent(SB.id) + '&select=pengaturan,pengurus,info,total_kk,total_jiwa';
+      var res = await fetch(u, {
+        headers: {
+          apikey: SB.anonKey,
+          Authorization: 'Bearer ' + SB.anonKey
+        }
+      });
+      if (!res.ok) return null;
+      var rows = await res.json();
+      return rows && rows[0] ? rows[0] : null;
+    } catch (x) {
+      return null;
+    }
+  }
+
+  function payloadBersih() {
+    var salinData = JSON.parse(JSON.stringify(D));
+    delete salinData._publikStats;
+    return salinData;
+  }
+
+  function jadwalkanSyncSimpan() {
+    if (DEMO || _syncAktif || !ambilToken() || !navigator.onLine) return;
+    clearTimeout(_syncTimer);
+    _syncTimer = setTimeout(function () {
+      _syncAktif = true;
+      panggilSync({ action: 'save', data: payloadBersih() }).then(function (r) {
+        _syncAktif = false;
+        if (!r || !r.ok) {
+          if (r && r.error && /sesi habis/i.test(r.error)) simpanToken('');
+          toast('Gagal sinkron ke server: ' + ((r && r.error) || 'cek koneksi'), 'bahaya');
+        }
+      }).catch(function () {
+        _syncAktif = false;
+      });
+    }, 450);
+  }
+
   var D;
   function muat() {
     var mentah = null;
@@ -78,9 +144,10 @@
     d.versi = VERSI;
     return d;
   }
-  function simpan() {
-    try { localStorage.setItem(KUNCI, JSON.stringify(D)); }
+  function simpan(tanpaSync) {
+    try { localStorage.setItem(KUNCI, JSON.stringify(payloadBersih())); }
     catch (x) { toast('Gagal menyimpan: memori browser penuh', 'bahaya'); }
+    if (!tanpaSync) jadwalkanSyncSimpan();
   }
   function cariKK(id) { return D.kk.filter(function (k) { return k.id === id; })[0]; }
   function jiwaTotal() { return D.kk.reduce(function (s, k) { return s + k.anggota.length; }, 0); }
@@ -195,7 +262,7 @@
     { id: 'surat', label: 'Surat', ikon: 'surat' },
     { id: 'pengaturan', label: 'Pengaturan', ikon: 'atur' }
   ];
-  var terbuka = DEMO || sessionStorage.getItem('website-rt-buka') === '1';
+  var terbuka = DEMO || (sessionStorage.getItem('website-rt-buka') === '1' && !!ambilToken());
   var HAL = {};
   var halSebelum = '';
 
@@ -264,7 +331,6 @@
       '<div class="baris-aksi" style="margin-top:12px"><button class="btn btn-garis btn-kecil" data-bagikan="' + i.id + '">' + ik('bagikan') + 'Bagikan ke WA</button>' +
       (aksiPengurus ? '<button class="btn btn-garis btn-kecil" data-ubah-info="' + i.id + '">' + ik('sunting') + 'Ubah</button><button class="btn btn-hapus btn-kecil" data-hapus-info="' + i.id + '">Hapus</button>' : '') + '</div></div></article>';
   }
-  // Ilustrasi lingkungan (SVG orisinal, warna dari token lewat kelas .il-*)
   function ilustrasiKampung() {
     var rumah = function (x, w, h, kelas, atap) {
       var y = 200 - h;
@@ -291,6 +357,8 @@
   function halPublik() {
     if (G.hero) window.__ilustrasi = ilustrasiKampung();
     var ag = infoDatang(), dekat = ag[0], peng = pengumumanUrut();
+    var statKK = (!terbuka && D._publikStats) ? D._publikStats.kk : D.kk.length;
+    var statJiwa = (!terbuka && D._publikStats) ? D._publikStats.jiwa : jiwaTotal();
     var mundur = '';
     if (dekat) { var sel = Math.round((new Date(dekat.tgl + 'T00:00') - new Date(hariIni() + 'T00:00')) / 864e5); mundur = '<div class="hitung-mundur"><span class="titik"></span><b>' + (sel === 0 ? 'Hari ini' : sel === 1 ? 'Besok' : sel + ' hari lagi') + '</b>' + e(dekat.judul) + '</div>'; }
     var sek = D.pengurus.filter(function (p) { return /sekretaris/i.test(p.jabatan) && p.wa; })[0] || D.pengurus.filter(function (p) { return p.wa; })[0];
@@ -317,7 +385,7 @@
       '<section class="kartu" aria-labelledby="kontak"><h2 id="kontak">Kontak pengurus</h2><ul class="daftar stagger">' + D.pengurus.map(function (p, i) {
         return '<li class="pengurus-kartu"><span class="avatar">' + e(inisial(p.nama)) + gbr(p.foto || (G.pengurus || [])[i], 'Foto ' + p.nama, 'avatar-foto') + '</span><div class="utama-baris"><b>' + e(p.nama) + '</b><small>' + e(p.jabatan) + '</small></div>' + (p.wa ? '<a class="btn btn-wa btn-kecil" target="_blank" rel="noopener" href="' + waLink(p.wa, 'Assalamualaikum ' + p.jabatan + ' ' + namaRT() + ', saya warga ingin bertanya…') + '" aria-label="Chat WhatsApp ' + e(p.nama) + '">' + ik('wa') + 'Chat</a>' : '') + '</li>';
       }).join('') + '</ul><p style="color:var(--redup);font-size:13px;margin:12px 0 0">Sekretariat: ' + e(D.pengaturan.alamat) + '</p></section>' +
-      '<section class="kartu warga-kita"><h2>Warga kita</h2><div class="grid" style="grid-template-columns:1fr 1fr"><div class="stat p-hijau"><div class="label">Kepala keluarga</div><div class="nilai" data-hitung="' + D.kk.length + '">0</div></div><div class="stat p-kuning"><div class="label">Jiwa</div><div class="nilai" data-hitung="' + jiwaTotal() + '">0</div></div></div></section>' +
+      '<section class="kartu warga-kita"><h2>Warga kita</h2><div class="grid" style="grid-template-columns:1fr 1fr"><div class="stat p-hijau"><div class="label">Kepala keluarga</div><div class="nilai" data-hitung="' + statKK + '">0</div></div><div class="stat p-kuning"><div class="label">Jiwa</div><div class="nilai" data-hitung="' + statJiwa + '">0</div></div></div></section>' +
       '</div></div>' + galeri();
   }
   function galeri() {
@@ -703,8 +771,8 @@
       bid('tFont', 'Huruf', '<select id="tFont" name="font">' + opsi(FONT, t.font) + '</select>') + bid('tMode', 'Mode', '<select id="tMode" name="mode"><option value="auto"' + (t.mode === 'auto' ? ' selected' : '') + '>Ikuti perangkat</option><option value="terang"' + (t.mode === 'terang' ? ' selected' : '') + '>Terang</option><option value="gelap"' + (t.mode === 'gelap' ? ' selected' : '') + '>Gelap</option></select>') + '</div>' +
       bid('tRadius', 'Sudut membulat: <output id="oRadius">' + t.radius + 'px</output>', '<input id="tRadius" name="radius" type="range" min="0" max="24" value="' + t.radius + '" style="padding:0">') +
       '<div class="baris-aksi"><button class="btn" type="submit">' + ik('cek') + 'Simpan tampilan</button><button class="btn btn-garis" type="button" id="resetTampilan">Kembalikan bawaan</button></div></form>' +
-      '<form class="kartu" id="fPin"><h2>PIN panel pengurus</h2><div class="form-grid">' + bid('pinLama', 'PIN lama', '<input id="pinLama" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password">') + bid('pinBaru', 'PIN baru (4–6 angka)', '<input id="pinBaru" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">') + '</div><button class="btn" type="submit">' + ik('kunci') + 'Ganti PIN</button><p style="color:var(--redup);font-size:13px;margin:10px 0 0">PIN hanya mengunci tampilan di perangkat ini, bukan pengamanan server.</p></form>' +
-      '<section class="kartu"><h2>Data & cadangan</h2><p style="color:var(--redup);margin:0 0 12px;font-size:14px">Data tersimpan di browser perangkat ini. Rutin unduh cadangan JSON supaya aman.</p><div class="baris-aksi" style="margin-bottom:10px">' +
+      '<form class="kartu" id="fPin"><h2>PIN panel pengurus</h2><div class="form-grid">' + bid('pinLama', 'PIN lama', '<input id="pinLama" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password">') + bid('pinBaru', 'PIN baru (4–6 angka)', '<input id="pinBaru" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">') + '</div><button class="btn" type="submit">' + ik('kunci') + 'Ganti PIN</button><p style="color:var(--redup);font-size:13px;margin:10px 0 0">PIN diverifikasi di server Supabase (dengan cache lokal saat offline).</p></form>' +
+      '<section class="kartu"><h2>Data & cadangan</h2><p style="color:var(--redup);margin:0 0 12px;font-size:14px">Data tersimpan di browser perangkat ini dan disinkronkan ke Supabase saat login PIN. Rutin unduh cadangan JSON supaya aman.</p><div class="baris-aksi" style="margin-bottom:10px">' +
       '<button class="btn" id="cadangan">' + ik('unduh') + 'Unduh cadangan JSON</button><label class="btn btn-garis" for="impJson" style="margin:0">' + ik('unggah') + 'Pulihkan JSON</label><input type="file" id="impJson" accept=".json,application/json" class="sr"></div>' +
       '<div class="baris-aksi" style="margin-bottom:10px"><button class="btn btn-garis btn-kecil" data-csv="warga">CSV warga</button><button class="btn btn-garis btn-kecil" data-csv="kas">CSV kas</button><button class="btn btn-garis btn-kecil" data-csv="iuran">CSV iuran</button>' +
       '<label class="btn btn-garis btn-kecil" for="impWarga" style="margin:0">Impor CSV warga</label><input type="file" id="impWarga" accept=".csv,text/csv" class="sr"><label class="btn btn-garis btn-kecil" for="impKas" style="margin:0">Impor CSV kas</label><input type="file" id="impKas" accept=".csv,text/csv" class="sr"></div>' +
@@ -739,11 +807,23 @@
 
     $('#fPin').addEventListener('submit', function (ev) {
       ev.preventDefault(); var l = $('#pinLama').value, b = $('#pinBaru').value;
-      if (l !== String(D.pengaturan.pin)) { toast('PIN lama salah', 'bahaya'); $('#pinLama').focus(); return; }
       if (!/^\d{4,6}$/.test(b)) { toast('PIN baru harus 4–6 angka', 'bahaya'); $('#pinBaru').focus(); return; }
-      D.pengaturan.pin = b; simpan(); ev.target.reset(); toast('PIN diganti');
+      if (ambilToken() && navigator.onLine && !DEMO) {
+        panggilSync({ action: 'change_pin', pinLama: l, pinBaru: b }).then(function (r) {
+          if (r && r.ok) {
+            D.pengaturan.pin = b; simpan(true); ev.target.reset(); toast('PIN diganti di server');
+          } else {
+            toast((r && r.error) || 'Gagal mengganti PIN', 'bahaya');
+          }
+        }).catch(function () {
+          toast('Gagal terhubung ke server PIN', 'bahaya');
+        });
+      } else {
+        if (l !== String(D.pengaturan.pin)) { toast('PIN lama salah', 'bahaya'); $('#pinLama').focus(); return; }
+        D.pengaturan.pin = b; simpan(true); ev.target.reset(); toast('PIN diganti lokal');
+      }
     });
-    $('#cadangan').addEventListener('click', function () { unduh('cadangan-rt-' + hariIni() + '.json', JSON.stringify(D, null, 2), 'application/json'); toast('Cadangan diunduh'); });
+    $('#cadangan').addEventListener('click', function () { unduh('cadangan-rt-' + hariIni() + '.json', JSON.stringify(payloadBersih(), null, 2), 'application/json'); toast('Cadangan diunduh'); });
     $('#impJson').addEventListener('change', function () {
       bacaBerkas(this, function (teks) {
         var d; try { d = JSON.parse(teks); } catch (x) { toast('Berkas JSON tidak valid', 'bahaya'); return; }
@@ -802,23 +882,54 @@
     function cadangan() { var a = document.createElement('textarea'); a.value = teks; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); jadi(); } catch (x) { toast('Gagal menyalin', 'bahaya'); } a.remove(); }
   }
   function bukaPin(tujuan) {
-    var isian = '';
-    modal('<div style="text-align:center"><span class="avatar" style="margin:0 auto 12px;width:56px;height:56px">' + ik('kunci').replace('<svg', '<svg width="26" height="26" style="fill:none;stroke:currentColor;stroke-width:2"') + '</span><h2 id="modalJudul" style="font-size:20px">Masuk panel pengurus</h2><p style="color:var(--redup);margin:6px 0 0">Masukkan PIN. Contoh: <b>1234</b></p>' +
+    var isian = '', sedangCek = false;
+    modal('<div style="text-align:center"><span class="avatar" style="margin:0 auto 12px;width:56px;height:56px">' + ik('kunci').replace('<svg', '<svg width="26" height="26" style="fill:none;stroke:currentColor;stroke-width:2"') + '</span><h2 id="modalJudul" style="font-size:20px">Masuk panel pengurus</h2><p style="color:var(--redup);margin:6px 0 0">Masukkan PIN pengurus (4–6 angka)</p>' +
       '<div class="pin-titik" id="pinTitik" aria-hidden="true"><span></span><span></span><span></span><span></span></div><label class="sr" for="pinInput">PIN</label><input id="pinInput" class="sr" type="password" inputmode="numeric" autocomplete="off" maxlength="6">' +
       '<div class="papan-pin">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, 'hapus', 0, 'tutup'].map(function (n) { return n === 'hapus' ? '<button class="btn btn-garis" data-hapus-pin aria-label="Hapus angka">⌫</button>' : n === 'tutup' ? '<button class="btn btn-garis" data-tutup aria-label="Batal">' + ik('tutup') + '</button>' : '<button class="btn btn-garis" data-angka="' + n + '">' + n + '</button>'; }).join('') + '</div></div>', function (m) {
-      var inp = $('#pinInput', m), titik = $('#pinTitik', m), panjang = String(D.pengaturan.pin).length;
+      var inp = $('#pinInput', m), titik = $('#pinTitik', m), panjang = 4;
       titik.innerHTML = new Array(panjang + 1).join('<span></span>');
       function gambar() { $$('span', titik).forEach(function (s, i) { s.classList.toggle('isi', i < isian.length); }); }
+      function gagal(pesan) {
+        sedangCek = false;
+        titik.classList.remove('salah'); void titik.offsetWidth; titik.classList.add('salah');
+        isian = ''; inp.value = ''; setTimeout(gambar, 350);
+        if (pesan) toast(pesan, 'bahaya');
+        if (navigator.vibrate) navigator.vibrate(120);
+      }
       function cek() {
         gambar();
-        if (isian.length < panjang) return;
-        if (isian === String(D.pengaturan.pin)) { terbuka = true; sessionStorage.setItem('website-rt-buka', '1'); tutupModal(function () { location.hash = '#/panel/' + (tujuan && tujuan !== 'publik' ? tujuan : 'ringkas'); toast('Selamat datang, pengurus'); }); }
-        else { titik.classList.remove('salah'); void titik.offsetWidth; titik.classList.add('salah'); isian = ''; inp.value = ''; setTimeout(gambar, 350); if (navigator.vibrate) navigator.vibrate(120); }
+        if (sedangCek || isian.length < panjang) return;
+        if (DEMO) {
+          if (isian === String(D.pengaturan.pin)) { terbuka = true; sessionStorage.setItem('website-rt-buka', '1'); tutupModal(function () { location.hash = '#/panel/' + (tujuan && tujuan !== 'publik' ? tujuan : 'ringkas'); toast('Selamat datang, pengurus'); }); }
+          else gagal('PIN salah');
+          return;
+        }
+        sedangCek = true;
+        panggilSync({ action: 'login', pin: isian }).then(function (r) {
+          if (r && r.ok && r.token) {
+            simpanToken(r.token);
+            terbuka = true;
+            sessionStorage.setItem('website-rt-buka', '1');
+            if (r.data && typeof r.data === 'object' && r.data.pengaturan) {
+              D = migrasi(r.data);
+              simpan(true);
+            }
+            sedangCek = false;
+            tutupModal(function () {
+              location.hash = '#/panel/' + (tujuan && tujuan !== 'publik' ? tujuan : 'ringkas');
+              toast('Selamat datang, pengurus');
+            });
+          } else {
+            gagal((r && r.error) || 'PIN salah');
+          }
+        }).catch(function () {
+          gagal('Gagal terhubung ke server PIN');
+        });
       }
-      m.addEventListener('click', function (ev) { var a = ev.target.closest('[data-angka]'); if (a) { isian += a.dataset.angka; cek(); } if (ev.target.closest('[data-hapus-pin]')) { isian = isian.slice(0, -1); gambar(); } });
-      inp.addEventListener('input', function () { isian = inp.value.replace(/\D/g, '').slice(0, panjang); inp.value = isian; cek(); });
+      m.addEventListener('click', function (ev) { var a = ev.target.closest('[data-angka]'); if (a && !sedangCek) { isian += a.dataset.angka; cek(); } if (ev.target.closest('[data-hapus-pin]') && !sedangCek) { isian = isian.slice(0, -1); gambar(); } });
+      inp.addEventListener('input', function () { if (sedangCek) return; isian = inp.value.replace(/\D/g, '').slice(0, 6); inp.value = isian; cek(); });
       setTimeout(function () { inp.focus(); }, 30);
-      m.addEventListener('keydown', function (ev) { if (/^\d$/.test(ev.key) && document.activeElement !== inp) { isian += ev.key; cek(); } });
+      m.addEventListener('keydown', function (ev) { if (/^\d$/.test(ev.key) && document.activeElement !== inp && !sedangCek) { isian += ev.key; cek(); } });
     });
   }
 
@@ -880,20 +991,33 @@
 
   /* ========== 9. Mulai ========== */
   D = muat();
-  if (!DEMO) simpan();
+  if (!DEMO) simpan(true);
   terapkan(Object.assign({ nama: TEMA.nama }, tampilan));
   $('#btnMode').addEventListener('click', function () {
     var jadi = document.documentElement.getAttribute('data-mode') === 'gelap' ? 'terang' : 'gelap';
     terapkan({ mode: jadi }); tampilan.mode = jadi; try { localStorage.setItem(KUNCI_TAMPILAN, JSON.stringify(tampilan)); } catch (x) {}
   });
   $('#btnPanel').addEventListener('click', function () {
-    if (document.body.classList.contains('panel')) { if (!DEMO) { terbuka = false; sessionStorage.removeItem('website-rt-buka'); } location.hash = '#/'; toast('Anda keluar dari panel'); }
+    if (document.body.classList.contains('panel')) {
+      if (!DEMO) { terbuka = false; sessionStorage.removeItem('website-rt-buka'); simpanToken(''); }
+      location.hash = '#/'; toast('Anda keluar dari panel');
+    }
     else if (terbuka) location.hash = '#/panel/ringkas'; else bukaPin('ringkas');
   });
   window.addEventListener('hashchange', function () { if (modalEl.open) tutupModal(); render(); });
   window.addEventListener('afterprint', function () { $('#cetak').innerHTML = ''; });
   if (DEMO && !location.hash) history.replaceState(null, '', '#/panel/ringkas');
   render();
+  if (!terbuka) {
+    tarikPublikSupabase().then(function (row) {
+      if (!row) return;
+      D.pengaturan = Object.assign({}, D.pengaturan, row.pengaturan || {});
+      if (Array.isArray(row.pengurus) && row.pengurus.length) D.pengurus = row.pengurus;
+      if (Array.isArray(row.info)) D.info = row.info;
+      D._publikStats = { kk: row.total_kk || 0, jiwa: row.total_jiwa || 0 };
+      if (!document.body.classList.contains('panel')) render();
+    });
+  }
   if (/^https?:/.test(location.protocol)) { var mf = document.createElement('link'); mf.rel = 'manifest'; mf.href = 'manifest.webmanifest'; document.head.appendChild(mf); }
   if ('serviceWorker' in navigator && /^https?:/.test(location.protocol) && !DEMO) navigator.serviceWorker.register('sw.js').catch(function () {});
 })();
