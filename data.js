@@ -23,7 +23,7 @@ window.buatDataContoh = function () {
   function acak() { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }
 
   var keluarga = [
-    ['Ketua RT 03', 'L', 'Jl. Basuki Rahmad, Gg. Kalibogo No. 1', 'tetap', [['Istri Ketua RT', 'P', 'Istri']]],
+    ['Imam Syafii', 'L', 'Jl. Basuki Rahmad, Gg. Kalibogo No. 1', 'tetap', [['Istri Ketua RT', 'P', 'Istri']]],
     ['Didin', 'L', 'Jl. Basuki Rahmad, Gg. Kalibogo No. 2', 'tetap', [['Anggota Keluarga', 'P', 'Istri']]],
     ['Zaini Widodo', 'L', 'Jl. Basuki Rahmad, Gg. Kalibogo No. 3', 'tetap', [['Anggota Keluarga', 'P', 'Istri']]],
     ['Siswikanto', 'L', 'Jl. Basuki Rahmad, Gg. Kalibogo No. 4', 'tetap', [['Anggota Keluarga', 'P', 'Istri']]]
@@ -84,7 +84,7 @@ window.buatDataContoh = function () {
       pin: '1234'
     },
     pengurus: [
-      { jabatan: 'Ketua RT', nama: 'Ketua RT 03', wa: '' },
+      { jabatan: 'Ketua RT', nama: 'Imam Syafi'i', wa: '' },
       { jabatan: 'Sekretaris', nama: 'Didin', wa: '' },
       { jabatan: 'Bendahara', nama: 'Zaini Widodo', wa: '' },
       { jabatan: 'Sie Keamanan', nama: 'Siswikanto', wa: '' }
