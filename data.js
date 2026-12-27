@@ -84,7 +84,7 @@ window.buatDataContoh = function () {
       pin: '1234'
     },
     pengurus: [
-      { jabatan: 'Ketua RT', nama: 'Imam Syafi'i', wa: '' },
+      { jabatan: 'Ketua RT', nama: 'Imam Syafii', wa: '' },
       { jabatan: 'Sekretaris', nama: 'Didin', wa: '' },
       { jabatan: 'Bendahara', nama: 'Zaini Widodo', wa: '' },
       { jabatan: 'Sie Keamanan', nama: 'Siswikanto', wa: '' }
